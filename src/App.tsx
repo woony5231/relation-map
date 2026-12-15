@@ -1,37 +1,29 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import './App.css'
 import { ApiError, getEntity, getSummary, searchEntities, type EntityResponse, type Summary } from './api/client'
+import { Breadcrumb } from './components/Breadcrumb'
 import { DetailPanel } from './components/DetailPanel'
+import { Hero } from './components/Hero'
 import { Legend } from './components/Legend'
+import { RelationCanvas } from './components/RelationCanvas'
 import { SearchBar } from './components/SearchBar'
+import { StarField } from './components/StarField'
+import { isSmallScreen, useReducedMotion } from './hooks/useReducedMotion'
 import { buildGraph, canExpand, mergeGraph } from './lib/graph'
 import type { Graph, RelationGroup } from './lib/types'
 
-// 관계맵(ECharts)은 무거워서 첫 화면 뒤에 따로 불러온다
-const RelationGraph = lazy(() => import('./components/RelationGraph').then((m) => ({ default: m.RelationGraph })))
+type Status = { kind: 'idle' } | { kind: 'loading' } | { kind: 'ok' } | { kind: 'error'; message: string; retry: boolean }
 
-const SUGGESTIONS = ['세종대왕', '이순신', '에펠탑', '아인슈타인', '해리 포터', '삼성전자']
-
-type Status = { kind: 'idle' } | { kind: 'loading' } | { kind: 'ok' } | { kind: 'error'; message: string }
-
-const errorMessage = (e: unknown) =>
-  e instanceof ApiError && e.status === 404 ? '해당 대상을 찾지 못했어요' : '정보를 불러오지 못했어요'
-
-function useDarkMode() {
-  const query = typeof window !== 'undefined' ? window.matchMedia?.('(prefers-color-scheme: dark)') : undefined
-  const [dark, setDark] = useState(query?.matches ?? false)
-  useEffect(() => {
-    if (!query) return
-    const on = (e: MediaQueryListEvent) => setDark(e.matches)
-    query.addEventListener('change', on)
-    return () => query.removeEventListener('change', on)
-  }, [query])
-  return dark
-}
+const NOT_FOUND = '찾는 대상이 없어요. 다른 이름으로 검색해 보세요'
+const errorOf = (e: unknown): Status =>
+  e instanceof ApiError && e.status === 404
+    ? { kind: 'error', message: '해당 대상을 찾지 못했어요', retry: false }
+    : { kind: 'error', message: '정보를 불러오지 못했어요', retry: true }
 
 export default function App() {
-  const dark = useDarkMode()
+  const reducedMotion = useReducedMotion()
   const [graph, setGraph] = useState<Graph | null>(null)
+  const [images, setImages] = useState<Record<string, string>>({})
   const [hidden, setHidden] = useState<Set<RelationGroup>>(new Set())
   const [status, setStatus] = useState<Status>({ kind: 'idle' })
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -40,6 +32,8 @@ export default function App() {
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [expanding, setExpanding] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const [path, setPath] = useState<string[]>([])
+  const [resetSignal, setResetSignal] = useState(0)
 
   const cache = useRef(new Map<string, EntityResponse>())
   const lastAction = useRef<(() => void) | null>(null)
@@ -50,6 +44,7 @@ export default function App() {
     if (hit) return hit
     const ent = await getEntity(id)
     cache.current.set(id, ent)
+    setImages((m) => ({ ...m, ...(ent.images ?? {}) }))
     return ent
   }, [])
 
@@ -83,12 +78,15 @@ export default function App() {
         setGraph(g)
         setExpanded(new Set([ent.id]))
         setHidden(new Set())
+        setPath([ent.id])
         setStatus({ kind: 'ok' })
         if (g.links.length === 0) setNotice('연결된 정보가 아직 없어요')
         window.history.replaceState(null, '', `?q=${ent.id}`)
-        void select(ent.id)
+        // 모바일은 화면이 작아서 관계맵을 먼저 보여주고, 노드를 누르면 패널을 연다
+        if (isSmallScreen()) setSelectedId(null)
+        else void select(ent.id)
       } catch (e) {
-        setStatus({ kind: 'error', message: errorMessage(e) })
+        setStatus(errorOf(e))
       }
     },
     [loadEntity, select],
@@ -101,9 +99,9 @@ export default function App() {
       try {
         const [first] = await searchEntities(name)
         if (first) await open(first.id)
-        else setStatus({ kind: 'error', message: '찾는 대상이 없어요. 다른 이름으로 검색해 보세요' })
+        else setStatus({ kind: 'error', message: NOT_FOUND, retry: false })
       } catch (e) {
-        setStatus({ kind: 'error', message: errorMessage(e) })
+        setStatus(errorOf(e))
       }
     },
     [open],
@@ -111,7 +109,7 @@ export default function App() {
 
   const expand = useCallback(
     async (id: string) => {
-      if (!graph) return
+      if (!graph || expanded.has(id)) return
       const node = graph.nodes.find((n) => n.id === id)
       if (!node) return
       lastAction.current = () => void expand(id)
@@ -121,15 +119,16 @@ export default function App() {
         const added = buildGraph({ id, name: node.name }, ent.relations, ent.names, node.depth)
         setGraph((g) => (g ? mergeGraph(g, added) : g))
         setExpanded((s) => new Set(s).add(id))
+        setPath((p) => (p.includes(id) ? p : [...p, id]))
         setNotice(added.links.length === 0 ? `${node.name}에는 더 연결된 정보가 없어요` : null)
-        if (status.kind === 'error') setStatus({ kind: 'ok' })
+        setStatus({ kind: 'ok' })
       } catch (e) {
-        setStatus({ kind: 'error', message: errorMessage(e) })
+        setStatus(errorOf(e))
       } finally {
         setExpanding(false)
       }
     },
-    [graph, loadEntity, status.kind],
+    [graph, expanded, loadEntity],
   )
 
   useEffect(() => {
@@ -148,69 +147,77 @@ export default function App() {
     })
 
   const selectedNode = graph?.nodes.find((n) => n.id === selectedId)
+  const nameOf = (id: string) => graph?.nodes.find((n) => n.id === id)?.name ?? ''
+  const pickable = new Set(graph?.nodes.map((n) => n.id) ?? [])
 
   return (
-    <div className="app">
+    <div className={graph ? 'app has-graph' : 'app'}>
+      <StarField reducedMotion={reducedMotion} />
       <header className="top">
         <a className="brand" href="/">
           관계맵
         </a>
-        <SearchBar onSelect={(id) => void open(id)} />
+        {graph && <SearchBar onSelect={(id) => void open(id)} />}
       </header>
 
       <main className={graph && selectedNode ? 'stage with-panel' : 'stage'}>
         {status.kind === 'error' && (
           <div className="banner" role="alert">
             <span>{status.message}</span>
-            {status.message !== '찾는 대상이 없어요. 다른 이름으로 검색해 보세요' && (
+            {status.retry && (
               <button type="button" onClick={() => lastAction.current?.()}>
                 다시 시도
               </button>
             )}
           </div>
         )}
-        {status.kind === 'loading' && !graph && <p className="center-note">관계를 찾는 중…</p>}
+        {status.kind === 'loading' && <div className="loading" aria-live="polite">관계를 찾는 중…</div>}
 
-        {!graph && status.kind !== 'loading' && (
-          <section className="intro">
-            <h1>궁금한 대상을 검색하면 관계가 그려져요</h1>
-            <p>인물, 장소, 작품의 연결을 위키데이터로 보여드려요. 이런 걸 검색해 보세요.</p>
-            <div className="chips">
-              {SUGGESTIONS.map((s) => (
-                <button key={s} type="button" className="chip" onClick={() => void openByName(s)}>
-                  {s}
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
+        {!graph && <Hero onSelect={(id) => void open(id)} onOpenQuery={(q) => void openByName(q)} />}
 
         {graph && (
           <>
-            <Suspense fallback={<p className="center-note">관계맵을 준비하는 중…</p>}>
-              <RelationGraph graph={graph} hidden={hidden} dark={dark} onNodeClick={(id) => void select(id)} />
-            </Suspense>
-            <Legend hidden={hidden} dark={dark} onToggle={toggle} />
+            <Breadcrumb path={path.map((id) => ({ id, name: nameOf(id) }))} currentId={selectedId} onPick={(id) => void select(id)} />
+            <RelationCanvas
+              graph={graph}
+              hidden={hidden}
+              images={images}
+              selectedId={selectedId}
+              reducedMotion={reducedMotion}
+              onSelect={(id) => void select(id)}
+              resetSignal={resetSignal}
+            />
+            <div className="graph-tools">
+              <Legend hidden={hidden} onToggle={toggle} />
+              <button type="button" className="tool" onClick={() => setResetSignal((n) => n + 1)}>
+                제자리로 정렬
+              </button>
+            </div>
             {notice && <p className="notice">{notice}</p>}
+            <p className="hint">노드를 끌어서 옮기고, 빈 곳을 끌면 화면이 움직여요. 휠로 확대해요.</p>
           </>
         )}
 
         {graph && selectedNode && (
           <DetailPanel
+            key={selectedNode.id}
             name={selectedNode.name}
             entity={selectedEntity}
             summary={summary}
+            image={images[selectedNode.id] ?? null}
             canExpand={canExpand(graph, selectedNode.id) && !expanded.has(selectedNode.id)}
             expanding={expanding}
+            pickable={pickable}
             onExpand={() => void expand(selectedNode.id)}
+            onPick={(id) => void select(id)}
             onClose={() => setSelectedId(null)}
           />
         )}
       </main>
 
       <footer className="foot">
-        데이터: <a href="https://www.wikidata.org">위키데이터</a>(CC0) · 요약:{' '}
-        <a href="https://ko.wikipedia.org">위키백과</a>(CC BY-SA)
+        데이터: <a href="https://www.wikidata.org">위키데이터</a>(CC0) · 요약: <a href="https://ko.wikipedia.org">위키백과</a>(CC BY-SA) · 사진:{' '}
+        <a href="https://commons.wikimedia.org">위키미디어 공용</a>(파일별 라이선스)
       </footer>
     </div>
   )

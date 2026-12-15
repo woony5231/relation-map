@@ -1,6 +1,7 @@
 import { extractRelations } from '../../src/lib/relations'
 import type { WikidataEntity } from '../../src/lib/types'
-import { apiUrl, badRequest, guard, jsonResponse, notFound, TTL, WIKIDATA_API, wikiFetch, type Ctx } from '../_shared/wiki'
+import { findThumbnails } from '../_shared/images'
+import { apiUrl, badRequest, guard, jsonResponse, notFound, TTL, UpstreamError, WIKIDATA_API, wikiFetch, type Ctx } from '../_shared/wiki'
 
 /** 선으로 그리지 않고 상세 패널에 태그로만 보여주는 속성 */
 const TAG_PROPS: Record<string, string> = { P31: '분류', P366: '용도', P186: '재료', P1435: '문화재 지정' }
@@ -19,7 +20,7 @@ function itemIds(entity: WikidataEntity, prop: string): string[] {
 
 /**
  * GET /api/entity?id=Q123
- * → { id, name, description, wikiTitle, relations, names, tags }
+ * → { id, name, description, wikiTitle, relations, names, images, tags }
  */
 export const onRequestGet = (ctx: Ctx) =>
   guard(async () => {
@@ -61,14 +62,24 @@ export const onRequestGet = (ctx: Ctx) =>
       }
     }
 
+    const shown = relations.filter((r) => names[r.targetId])
+    let images: Record<string, string> = {}
+    try {
+      images = await findThumbnails([entity.id, ...new Set(shown.map((r) => r.targetId))], ctx)
+    } catch (e) {
+      // 사진은 꾸밈이라, 못 가져와도 관계는 그대로 보여준다
+      if (!(e instanceof UpstreamError)) throw e
+    }
+
     return jsonResponse(
       {
         id: entity.id,
         name: pickName(entity.labels) ?? '이름 없음',
         description: entity.descriptions?.ko?.value ?? entity.descriptions?.en?.value ?? '',
         wikiTitle: entity.sitelinks?.kowiki?.title ?? null,
-        relations: relations.filter((r) => names[r.targetId]),
-        names: Object.fromEntries(relations.filter((r) => names[r.targetId]).map((r) => [r.targetId, names[r.targetId]])),
+        relations: shown,
+        names: Object.fromEntries(shown.map((r) => [r.targetId, names[r.targetId]])),
+        images,
         tags: tagIds.filter((t) => names[t.targetId]).map((t) => ({ kind: t.kind, name: names[t.targetId] })),
       },
       200,

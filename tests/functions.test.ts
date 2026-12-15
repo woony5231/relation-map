@@ -171,6 +171,74 @@ describe('/api/entity', () => {
     for (const r of body.relations) expect(tagIds.has(`라벨-${r.targetId}`) && r.prop === 'P31').toBe(false)
   })
 
+  it('returns thumbnails from kowiki then enwiki, omitting ids without images', async () => {
+    const center = {
+      id: 'Q1',
+      labels: { ko: { language: 'ko', value: '가운데' } },
+      descriptions: {},
+      sitelinks: { kowiki: { site: 'kowiki', title: '가운데' } },
+      claims: {
+        P40: ['Q2', 'Q3', 'Q4'].map((id) => ({ mainsnak: { snaktype: 'value', datavalue: { value: { id } } } })),
+      },
+    }
+    fetchMock.mockImplementation(async (url: string) => {
+      const u = new URL(url)
+      const p = u.searchParams
+      if (u.hostname === 'www.wikidata.org' && p.get('props') === 'labels|descriptions|claims|sitelinks') return json({ entities: { Q1: center } })
+      if (u.hostname === 'www.wikidata.org' && p.get('props') === 'labels') {
+        return json({ entities: Object.fromEntries(p.get('ids')!.split('|').map((id) => [id, { id, labels: { ko: { value: `이름${id}` } } }])) })
+      }
+      if (u.hostname === 'www.wikidata.org' && p.get('props') === 'sitelinks') {
+        expect(p.get('sitefilter')).toBe('kowiki|enwiki')
+        return json({
+          entities: {
+            Q1: { id: 'Q1', sitelinks: { kowiki: { title: '가운데' } } },
+            Q2: { id: 'Q2', sitelinks: { kowiki: { title: '둘' }, enwiki: { title: 'Two' } } },
+            Q3: { id: 'Q3', sitelinks: { enwiki: { title: 'Three' } } },
+            Q4: { id: 'Q4', sitelinks: {} },
+          },
+        })
+      }
+      if (u.hostname === 'ko.wikipedia.org') {
+        expect(p.get('pithumbsize')).toBe('96')
+        return json({
+          query: {
+            pages: [
+              { title: '가운데', thumbnail: { source: 'https://upload.wikimedia.org/ko1.jpg' } },
+              { title: '둘' },
+            ],
+          },
+        })
+      }
+      if (u.hostname === 'en.wikipedia.org') {
+        const titles = p.get('titles')!.split('|')
+        expect(titles.sort()).toEqual(['Three', 'Two'])
+        return json({ query: { pages: [{ title: 'Two', thumbnail: { source: 'https://upload.wikimedia.org/en2.jpg' } }, { title: 'Three' }] } })
+      }
+      throw new Error(`unexpected ${url}`)
+    })
+    const body = await (await entity(ctx('/api/entity?id=Q1'))).json()
+    expect(body.images).toEqual({ Q1: 'https://upload.wikimedia.org/ko1.jpg', Q2: 'https://upload.wikimedia.org/en2.jpg' })
+    expect(body.relations).toHaveLength(3)
+  })
+
+  it('image lookup failure still returns relations', async () => {
+    const sejong = fixture('entity-sejong.json')
+    fetchMock.mockImplementation(async (url: string) => {
+      const p = new URL(url).searchParams
+      if (p.get('ids') === 'Q37682' && p.get('props') !== 'sitelinks') return json(sejong)
+      if (p.get('props') === 'labels') {
+        return json({ entities: Object.fromEntries(p.get('ids')!.split('|').map((id) => [id, { id, labels: { ko: { value: id } } }])) })
+      }
+      return new Response('boom', { status: 500 })
+    })
+    const res = await entity(ctx('/api/entity?id=Q37682'))
+    const body = await res.json()
+    expect(res.status).toBe(200)
+    expect(body.relations).toHaveLength(20)
+    expect(body.images).toEqual({})
+  })
+
   it('returns 404 for a missing entity', async () => {
     fetchMock.mockResolvedValue(json({ entities: { Q999999999: { id: 'Q999999999', missing: '' } } }))
     expect((await entity(ctx('/api/entity?id=Q999999999'))).status).toBe(404)

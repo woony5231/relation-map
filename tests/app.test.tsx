@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { EntityResponse } from '../src/api/client'
 import type { Graph } from '../src/lib/types'
 
@@ -10,12 +10,12 @@ vi.mock('../src/api/client', async (orig) => {
 })
 
 // ECharts는 jsdom에서 그릴 수 없어서, 노드를 버튼 목록으로 보여주는 가짜로 바꾼다
-vi.mock('../src/components/RelationGraph', () => ({
-  RelationGraph: ({ graph, onNodeClick }: { graph: Graph; onNodeClick: (id: string) => void }) => (
+vi.mock('../src/components/RelationCanvas', () => ({
+  RelationCanvas: ({ graph, onSelect }: { graph: Graph; onSelect: (id: string) => void }) => (
     <ul aria-label="관계맵">
       {graph.nodes.map((n) => (
         <li key={n.id}>
-          <button type="button" onClick={() => onNodeClick(n.id)}>
+          <button type="button" onClick={() => onSelect(n.id)}>
             노드:{n.name}
           </button>
         </li>
@@ -34,6 +34,7 @@ const entity = (id: string, name: string, rel: [string, string][] = [], depthNam
   wikiTitle: name,
   relations: rel.map(([targetId, label]) => ({ prop: 'P40', label, group: 'people' as const, targetId })),
   names: depthNames,
+  images: {},
   tags: [],
 })
 
@@ -59,11 +60,18 @@ afterEach(() => {
 const type = (text: string) => fireEvent.change(screen.getByRole('combobox', { name: '검색' }), { target: { value: text } })
 
 describe('App', () => {
-  it('suggested chips shown on first screen', () => {
+  it('first screen shows four featured cards, category tabs and explore chips', () => {
     render(<App />)
-    for (const name of ['세종대왕', '이순신', '에펠탑', '아인슈타인', '해리 포터', '삼성전자']) {
-      expect(screen.getByRole('button', { name })).toBeTruthy()
-    }
+    expect(screen.getAllByRole('button', { name: /의|사람들|세계|뿌리/ }).filter((b) => b.classList.contains('card'))).toHaveLength(4)
+    for (const t of ['전체', '인물', '역사', '장소', '작품', '기업']) expect(screen.getByRole('tab', { name: t })).toBeTruthy()
+    for (const c of ['광개토대왕', '경복궁', '훈민정음']) expect(screen.getByRole('button', { name: c })).toBeTruthy()
+  })
+
+  it('category tab filters the featured cards', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('tab', { name: '기업' }))
+    const cards = screen.getAllByRole('button').filter((b) => b.classList.contains('card'))
+    expect(cards.map((c) => c.getAttribute('aria-label'))).toEqual(['삼성전자의 뿌리'])
   })
 
   it('shows search suggestions with descriptions and opens the picked one', async () => {
@@ -119,18 +127,47 @@ describe('App', () => {
       ['다', '라'],
     ]) {
       fireEvent.click(await screen.findByRole('button', { name: `노드:${node}` }))
-      fireEvent.click(await screen.findByRole('button', { name: '여기서 펼치기' }))
+      fireEvent.click(await screen.findByRole('button', { name: '여기서 더 펼치기' }))
       expect(await screen.findByRole('button', { name: `노드:${next}` })).toBeTruthy()
     }
     fireEvent.click(screen.getByRole('button', { name: '노드:라' }))
     await screen.findByRole('heading', { name: '라' })
-    expect(screen.queryByRole('button', { name: '여기서 펼치기' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '여기서 더 펼치기' })).toBeNull()
   })
 
-  it('opens a suggested chip via search', async () => {
+  it('opens an explore chip via search', async () => {
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: '세종대왕' }))
-    await waitFor(() => expect(searchEntities).toHaveBeenCalledWith('세종대왕'))
+    fireEvent.click(screen.getByRole('button', { name: '경복궁' }))
+    await waitFor(() => expect(searchEntities).toHaveBeenCalledWith('경복궁'))
     expect(await screen.findByRole('button', { name: '노드:나' })).toBeTruthy()
+  })
+
+  it('panel lists relations and selects on click', async () => {
+    window.history.replaceState(null, '', '/?q=Q1')
+    render(<App />)
+    const list = await screen.findByRole('list', { name: '관계 목록' })
+    fireEvent.click(within(list).getByRole('button', { name: /나/ }))
+    expect(await screen.findByRole('heading', { name: '나' })).toBeTruthy()
+  })
+
+  it('breadcrumb shows expansion path', async () => {
+    window.history.replaceState(null, '', '/?q=Q1')
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: '노드:나' }))
+    fireEvent.click(await screen.findByRole('button', { name: '여기서 더 펼치기' }))
+    await screen.findByRole('button', { name: '노드:다' })
+    const crumb = screen.getByRole('navigation', { name: '탐험 경로' })
+    expect(within(crumb).getAllByRole('button').map((b) => b.textContent)).toEqual(['가', '나'])
+  })
+
+  it('does not expand the same node twice', async () => {
+    window.history.replaceState(null, '', '/?q=Q1')
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: '노드:나' }))
+    const btn = await screen.findByRole('button', { name: '여기서 더 펼치기' })
+    fireEvent.click(btn)
+    fireEvent.click(btn)
+    await screen.findByRole('button', { name: '노드:다' })
+    expect(screen.getAllByRole('button', { name: '노드:다' })).toHaveLength(1)
   })
 })

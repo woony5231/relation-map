@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { searchEntities, type SearchResult } from '../api/client'
 
-type Props = { onSelect: (id: string) => void }
+type Props = { onSelect: (id: string) => void; size?: 'large' | 'small' }
 
 const DEBOUNCE_MS = 300
 
@@ -12,7 +12,7 @@ type State =
   | { kind: 'error' }
 
 /** 검색창 + 자동완성. 입력이 300ms 멈추면 검색한다. */
-export function SearchBar({ onSelect }: Props) {
+export function SearchBar({ onSelect, size = 'small' }: Props) {
   const [text, setText] = useState('')
   const [state, setState] = useState<State>({ kind: 'idle' })
   const [open, setOpen] = useState(false)
@@ -46,13 +46,13 @@ export function SearchBar({ onSelect }: Props) {
   const results = state.kind === 'done' ? state.results : []
 
   return (
-    <div className="search">
+    <div className={size === 'large' ? 'search large' : 'search'}>
       <input
         role="combobox"
         aria-label="검색"
         aria-expanded={open && state.kind !== 'idle'}
         aria-controls="search-list"
-        placeholder="인물, 장소, 작품을 검색해 보세요"
+        placeholder={size === 'large' ? '세종대왕, 에펠탑, 해리 포터…' : '인물, 장소, 작품을 검색해 보세요'}
         value={text}
         maxLength={100}
         onChange={(e) => {

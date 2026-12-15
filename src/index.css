@@ -1,29 +1,29 @@
+/* 우주 테마: 어두운 남색 배경 + 멈춘 성운. 깜빡이는 반복 효과는 쓰지 않는다 */
 :root {
-  --bg: #f7f7f5;
-  --surface: #ffffff;
-  --ink: #1a1a1a;
-  --quiet: #666666;
-  --line: rgba(0, 0, 0, 0.1);
-  --accent: #257de0;
-  --danger-bg: #fcebeb;
-  --danger-ink: #791f1f;
+  --bg: #070a1a;
+  --bg-2: #0d1230;
+  --glass: rgba(255, 255, 255, 0.07);
+  --glass-strong: rgba(255, 255, 255, 0.12);
+  --line: rgba(255, 255, 255, 0.14);
+  --line-strong: rgba(255, 255, 255, 0.28);
+  --ink: #e8ecff;
+  --quiet: #9aa4d0;
+  --faint: #6f79a6;
+  --accent: #a98bff;
+  --accent-2: #6a7dff;
+  --people: #7aa7f7;
+  --place: #4fd1c5;
+  --org: #e9c46a;
+  --work: #f4a261;
+  --maker: #b39dff;
+  --danger-bg: rgba(255, 99, 99, 0.16);
+  --danger-ink: #ffc2c2;
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  color-scheme: dark;
   font-family: 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
   color: var(--ink);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #141414;
-    --surface: #1f1f1f;
-    --ink: #e6e6e6;
-    --quiet: #9c9c9c;
-    --line: rgba(255, 255, 255, 0.12);
-    --accent: #338ced;
-    --danger-bg: #3a1c1c;
-    --danger-ink: #f7c1c1;
-  }
 }
 
 * {
@@ -37,6 +37,15 @@ body,
   height: 100%;
 }
 
+body {
+  background:
+    radial-gradient(35% 30% at 20% 25%, rgba(91, 60, 255, 0.22), transparent 70%),
+    radial-gradient(30% 28% at 85% 20%, rgba(0, 212, 255, 0.14), transparent 70%),
+    radial-gradient(40% 35% at 60% 95%, rgba(255, 79, 216, 0.13), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
 button,
 input {
   font: inherit;
@@ -44,5 +53,19 @@ input {
 }
 
 a {
-  color: var(--accent);
+  color: #b9c6ff;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

@@ -9,6 +9,8 @@ export type EntityResponse = {
   wikiTitle: string | null
   relations: Relation[]
   names: Record<string, string>
+  /** 대표 사진 96px 썸네일 주소. 사진이 없는 id는 빠져 있다 */
+  images: Record<string, string>
   tags: { kind: string; name: string }[]
 }
 
