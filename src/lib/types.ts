@@ -7,6 +7,23 @@ export type Relation = {
   targetId: string
 }
 
+export type GraphNode = {
+  id: string
+  name: string
+  group: RelationGroup | 'center'
+  /** 처음 검색한 대상 = 0, 그 이웃 = 1 … 최대 3 */
+  depth: number
+}
+
+export type GraphLink = {
+  source: string
+  target: string
+  label: string
+  group: RelationGroup
+}
+
+export type Graph = { nodes: GraphNode[]; links: GraphLink[] }
+
 type LangValue = { language: string; value: string }
 
 export type WikidataClaim = {
