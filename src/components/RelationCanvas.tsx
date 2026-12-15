@@ -261,7 +261,9 @@ export function RelationCanvas({ graph, hidden, images, selectedId, reducedMotio
           mx = Math.max(mx, Math.abs(tx) + 70)
           my = Math.max(my, Math.abs(ty) + 60)
         }
-        const fit = Math.min(1.15, (sizeRef.current.w / 2) / mx, (sizeRef.current.h / 2) / my)
+        // 위(탐험 경로)·아래(범례 버튼줄)에 가리지 않게 여백을 뺀 높이로 맞춘다
+        const usableH = sizeRef.current.h > 400 ? sizeRef.current.h - 150 : sizeRef.current.h
+        const fit = Math.min(1.15, (sizeRef.current.w / 2) / mx, (usableH / 2) / my)
         const goal = Math.max(0.45, fit)
         v.z += (goal - v.z) * (reducedMotion ? 1 : 0.06)
         v.x += (0 - v.x) * (reducedMotion ? 1 : 0.06)

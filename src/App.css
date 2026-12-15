@@ -338,11 +338,11 @@
   height: 100%;
   touch-action: none;
   user-select: none;
-  transition: right 0.6s var(--ease), bottom 0.6s var(--ease);
+  transition: width 0.6s var(--ease), height 0.6s var(--ease);
 }
+/* 폭·높이는 꼭 직접 정한다. auto로 두면 SVG가 viewBox 비율로 스스로 줄어들어 오른쪽이 잘린다 */
 .with-panel .relation-canvas {
-  right: 400px;
-  width: auto;
+  width: calc(100% - 400px);
 }
 .rc-bg {
   cursor: grab;
@@ -815,10 +815,8 @@
     height: 120px;
   }
   .with-panel .relation-canvas {
-    right: 0;
-    bottom: 48%;
     width: 100%;
-    height: auto;
+    height: 52%;
   }
   .with-panel .graph-tools,
   .hint {
