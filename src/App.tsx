@@ -31,6 +31,7 @@ export default function App() {
   const [summary, setSummary] = useState<Summary | null | 'loading'>(null)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [expanding, setExpanding] = useState(false)
+  const [expandingId, setExpandingId] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [path, setPath] = useState<string[]>([])
   const [resetSignal, setResetSignal] = useState(0)
@@ -114,6 +115,7 @@ export default function App() {
       if (!node) return
       lastAction.current = () => void expand(id)
       setExpanding(true)
+      setExpandingId(id)
       try {
         const ent = await loadEntity(id)
         const added = buildGraph({ id, name: node.name }, ent.relations, ent.names, node.depth)
@@ -126,10 +128,42 @@ export default function App() {
         setStatus(errorOf(e))
       } finally {
         setExpanding(false)
+        setTimeout(() => setExpandingId((cur) => (cur === id ? null : cur)), 1200)
       }
     },
     [graph, expanded, loadEntity],
   )
+
+  /** 노드 더블클릭: 선택하고, 펼칠 수 있으면 펼친다 */
+  const expandFromMap = useCallback(
+    (id: string) => {
+      if (!graph) return
+      void select(id)
+      const node = graph.nodes.find((n) => n.id === id)
+      if (!node) return
+      if (expanded.has(id)) setNotice(`${node.name}은(는) 이미 펼쳤어요`)
+      else if (!canExpand(graph, id)) setNotice('더 펼칠 수 없어요 (최대 3단계)')
+      else void expand(id)
+    },
+    [graph, expanded, expand, select],
+  )
+
+  /** 초기화: 펼친 것·숨긴 종류·화면 이동을 모두 지우고 처음 검색한 상태로 */
+  const resetAll = useCallback(() => {
+    const rootId = path[0]
+    const ent = rootId ? cache.current.get(rootId) : undefined
+    if (!ent) return
+    setGraph(buildGraph({ id: ent.id, name: ent.name }, ent.relations, ent.names, 0))
+    setExpanded(new Set([ent.id]))
+    setHidden(new Set())
+    setPath([ent.id])
+    setNotice(null)
+    setExpandingId(null)
+    setResetSignal((n) => n + 1)
+    if (isSmallScreen()) setSelectedId(null)
+    else void select(ent.id)
+  }, [path, select])
+  const canReset = expanded.size > 1 || hidden.size > 0
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search).get('q')
@@ -185,6 +219,8 @@ export default function App() {
               selectedId={selectedId}
               reducedMotion={reducedMotion}
               onSelect={(id) => void select(id)}
+              onExpand={expandFromMap}
+              expandingId={expandingId}
               resetSignal={resetSignal}
             />
             <div className="graph-tools">
@@ -192,9 +228,12 @@ export default function App() {
               <button type="button" className="tool" onClick={() => setResetSignal((n) => n + 1)}>
                 제자리로 정렬
               </button>
+              <button type="button" className="tool" onClick={resetAll} disabled={!canReset} title="펼친 것을 모두 접고 처음 검색한 상태로 돌아가요">
+                처음으로
+              </button>
             </div>
             {notice && <p className="notice">{notice}</p>}
-            <p className="hint">노드를 끌어서 옮기고, 빈 곳을 끌면 화면이 움직여요. 휠로 확대해요.</p>
+            <p className="hint">노드를 더블클릭하면 펼쳐져요 · 끌어서 옮기기 · 빈 곳을 끌면 이동 · 휠로 확대</p>
           </>
         )}
 

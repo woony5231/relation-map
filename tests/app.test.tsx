@@ -11,11 +11,11 @@ vi.mock('../src/api/client', async (orig) => {
 
 // ECharts는 jsdom에서 그릴 수 없어서, 노드를 버튼 목록으로 보여주는 가짜로 바꾼다
 vi.mock('../src/components/RelationCanvas', () => ({
-  RelationCanvas: ({ graph, onSelect }: { graph: Graph; onSelect: (id: string) => void }) => (
+  RelationCanvas: ({ graph, onSelect, onExpand }: { graph: Graph; onSelect: (id: string) => void; onExpand: (id: string) => void }) => (
     <ul aria-label="관계맵">
       {graph.nodes.map((n) => (
         <li key={n.id}>
-          <button type="button" onClick={() => onSelect(n.id)}>
+          <button type="button" onClick={() => onSelect(n.id)} onDoubleClick={() => onExpand(n.id)}>
             노드:{n.name}
           </button>
         </li>
@@ -169,5 +169,35 @@ describe('App', () => {
     fireEvent.click(btn)
     await screen.findByRole('button', { name: '노드:다' })
     expect(screen.getAllByRole('button', { name: '노드:다' })).toHaveLength(1)
+  })
+
+  it('double clicking a node expands it', async () => {
+    window.history.replaceState(null, '', '/?q=Q1')
+    render(<App />)
+    fireEvent.doubleClick(await screen.findByRole('button', { name: '노드:나' }))
+    expect(await screen.findByRole('button', { name: '노드:다' })).toBeTruthy()
+  })
+
+  it('double clicking an expanded node shows a notice instead', async () => {
+    window.history.replaceState(null, '', '/?q=Q1')
+    render(<App />)
+    fireEvent.doubleClick(await screen.findByRole('button', { name: '노드:가' }))
+    expect(await screen.findByText('가은(는) 이미 펼쳤어요')).toBeTruthy()
+  })
+
+  it('reset button collapses back to the first search', async () => {
+    window.history.replaceState(null, '', '/?q=Q1')
+    render(<App />)
+    const reset = await screen.findByRole('button', { name: '처음으로' })
+    expect((reset as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.doubleClick(await screen.findByRole('button', { name: '노드:나' }))
+    await screen.findByRole('button', { name: '노드:다' })
+    expect((reset as HTMLButtonElement).disabled).toBe(false)
+    fireEvent.click(reset)
+    await waitFor(() => expect(screen.queryByRole('button', { name: '노드:다' })).toBeNull())
+    expect(screen.getByRole('button', { name: '노드:나' })).toBeTruthy()
+    const crumb = screen.getByRole('navigation', { name: '탐험 경로' })
+    expect(within(crumb).getAllByRole('button').map((b) => b.textContent)).toEqual(['가'])
+    expect((reset as HTMLButtonElement).disabled).toBe(true)
   })
 })

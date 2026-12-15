@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fanLayout, floatOffset, motionParams, radialLayout, seeded, springStep } from '../src/lib/motion'
+import { fanLayout, floatOffset, motionParams, radialLayout, seeded, separate, springStep } from '../src/lib/motion'
 
 describe('seeded', () => {
   it('gives the same sequence for the same id', () => {
@@ -60,6 +60,29 @@ describe('layouts', () => {
       expect(r).toBeGreaterThanOrEqual(69.9)
       expect(r).toBeLessThanOrEqual(90.1)
     }
+  })
+})
+
+describe('crowding', () => {
+  it('fanLayout spreads 20 children without overlap', () => {
+    const ids = Array.from({ length: 20 }, (_, i) => `k${i}`)
+    const pos = Object.values(fanLayout(ids, { x: 150, y: 0 }, { x: 0, y: 0 }, 'Q30'))
+    for (let i = 0; i < pos.length; i++) {
+      for (let j = i + 1; j < pos.length; j++) {
+        expect(Math.hypot(pos[i].x - pos[j].x, pos[i].y - pos[j].y)).toBeGreaterThan(30)
+      }
+    }
+  })
+
+  it('separate pushes overlapping points apart and keeps fixed ones still', () => {
+    const push = separate([
+      { id: 'a', x: 0, y: 0, r: 10, fixed: true },
+      { id: 'b', x: 5, y: 0, r: 10 },
+      { id: 'c', x: 500, y: 0, r: 10 },
+    ])
+    expect(push.a).toEqual({ x: 0, y: 0 })
+    expect(push.b.x).toBeGreaterThan(0)
+    expect(push.c).toEqual({ x: 0, y: 0 })
   })
 })
 

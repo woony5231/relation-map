@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
-import { fanLayout, floatOffset, motionParams, radialLayout, springStep, type MotionParams } from '../lib/motion'
+import { fanLayout, floatOffset, motionParams, radialLayout, separate, springStep, type MotionParams } from '../lib/motion'
 import { GROUP_COLORS, shortLabel, visibleSubgraph } from '../lib/visible'
 import type { Graph, GraphLink, GraphNode, RelationGroup } from '../lib/types'
 
@@ -10,6 +10,10 @@ type Props = {
   selectedId: string | null
   reducedMotion: boolean
   onSelect: (id: string) => void
+  /** 노드를 더블클릭(휴대폰은 두 번 톡)하면 호출 */
+  onExpand: (id: string) => void
+  /** 지금 펼치는 중인 노드(한 번 퍼지는 빛 효과) */
+  expandingId?: string | null
   /** 값이 바뀌면 모든 노드를 원래 자리로 되돌린다 */
   resetSignal: number
 }
@@ -46,7 +50,7 @@ const caf = (id: number) => (typeof cancelAnimationFrame !== 'undefined' ? cance
 const linkKey = (l: GraphLink) => `${l.source}|${l.target}|${l.label}`
 const safe = (id: string) => id.replace(/[^A-Za-z0-9_-]/g, '_')
 
-export function RelationCanvas({ graph, hidden, images, selectedId, reducedMotion, onSelect, resetSignal }: Props) {
+export function RelationCanvas({ graph, hidden, images, selectedId, reducedMotion, onSelect, onExpand, expandingId = null, resetSignal }: Props) {
   const visible = useMemo(() => visibleSubgraph(graph, hidden), [graph, hidden])
   const sims = useRef(new Map<string, Sim>())
   const rootIdRef = useRef<string | null>(null)
@@ -58,6 +62,8 @@ export function RelationCanvas({ graph, hidden, images, selectedId, reducedMotio
   const drag = useRef<{ id: string; gx: number; gy: number; sx: number; sy: number; moved: boolean } | null>(null)
   const pan = useRef<{ sx: number; sy: number; vx: number; vy: number } | null>(null)
   const justDragged = useRef(false)
+  /** 더블클릭 판단: 같은 노드를 350ms 안에 두 번 누르면 펼치기 */
+  const lastTap = useRef<{ id: string; at: number } | null>(null)
   /** 사용자가 직접 이동·확대했으면 자동 맞춤을 멈춘다 */
   const userMoved = useRef(false)
   const t0 = useRef(now())
@@ -176,6 +182,28 @@ export function RelationCanvas({ graph, hidden, images, selectedId, reducedMotio
       const t = now()
       const secs = (t - t0.current) / 1000
       let removed = false
+      // 겹치는 노드는 목표 자리(offset)를 서로 조금씩 밀어낸다. 움직임은 각자 스프링으로 부드럽게 따라간다
+      if (!reducedMotion || t - t0.current < 3000) {
+        const pts = [...sims.current.values()]
+          .filter((s) => !s.leaving)
+          .map((s) => {
+            const parent = s.parentId ? sims.current.get(s.parentId) : undefined
+            return {
+              id: s.node.id,
+              x: parent ? parent.x + s.ox : s.ox,
+              y: parent ? parent.y + s.oy : s.oy,
+              r: (s.parentId ? radiusOf(s.node) : ROOT_R) + 10,
+              fixed: !s.parentId || drag.current?.id === s.node.id,
+            }
+          })
+        const push = separate(pts, 26, reducedMotion ? 0.5 : 0.08)
+        for (const [id, v] of Object.entries(push)) {
+          const s = sims.current.get(id)
+          if (!s || (v.x === 0 && v.y === 0)) continue
+          s.ox += v.x
+          s.oy += v.y
+        }
+      }
       for (const s of sims.current.values()) {
         const dragging = drag.current?.id === s.node.id
         if (!dragging && t >= s.born) {
@@ -419,7 +447,9 @@ export function RelationCanvas({ graph, hidden, images, selectedId, reducedMotio
             const color = isRoot ? '#e8ecff' : GROUP_COLORS[n.group === 'center' ? 'people' : n.group]
             const img = images[n.id] && !failed.has(n.id) ? images[n.id] : null
             const dim = !!neighbors && !neighbors.has(n.id)
-            const cls = ['rc-node', isRoot ? 'root' : '', dim ? 'dim' : '', selectedId === n.id ? 'selected' : ''].filter(Boolean).join(' ')
+            const cls = ['rc-node', isRoot ? 'root' : '', dim ? 'dim' : '', selectedId === n.id ? 'selected' : '', expandingId === n.id ? 'expanding' : '']
+              .filter(Boolean)
+              .join(' ')
             return (
               <g
                 key={n.id}
@@ -449,6 +479,14 @@ export function RelationCanvas({ graph, hidden, images, selectedId, reducedMotio
                     justDragged.current = false
                     return
                   }
+                  const t = now()
+                  const last = lastTap.current
+                  if (last && last.id === n.id && t - last.at < 350) {
+                    lastTap.current = null
+                    onExpand(n.id)
+                    return
+                  }
+                  lastTap.current = { id: n.id, at: t }
                   onSelect(n.id)
                 }}
                 onKeyDown={(e) => {
@@ -459,6 +497,7 @@ export function RelationCanvas({ graph, hidden, images, selectedId, reducedMotio
                 }}
               >
                 <circle className="halo" r={r + 7} fill={color} />
+                {expandingId === n.id && <circle className="burst" r={r + 4} fill="none" stroke={color} strokeWidth={2} />}
                 <circle
                   className="face"
                   r={r}

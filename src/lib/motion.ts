@@ -67,18 +67,63 @@ export function radialLayout(ids: string[], center: Vec, seed: string): Record<s
   return out
 }
 
-/** 펼친 노드의 자식을 그 노드 바깥쪽(가운데 반대 방향) 부채꼴(반지름 70~90)에 놓는다 */
+/**
+ * 펼친 노드의 자식을 그 노드 바깥쪽(가운데 반대 방향) 부채꼴에 놓는다.
+ * 자식이 적으면 반지름 70~90, 많으면 반지름을 넓히고 두 겹으로 엇갈려 놓는다.
+ */
 export function fanLayout(ids: string[], parent: Vec, root: Vec, seed: string): Record<string, Vec> {
   const r = seeded(`fan:${seed}`)
   const base = Math.atan2(parent.y - root.y, parent.x - root.x)
+  const n = ids.length
+  const twoRings = n > 6
+  const perRing = twoRings ? Math.ceil(n / 2) : n
+  const step = Math.min(0.45, 2.8 / Math.max(perRing, 1))
+  const inner = twoRings ? Math.max(90, perRing * 14) : 70
   const out: Record<string, Vec> = {}
-  const mid = (ids.length - 1) / 2
   ids.forEach((id, i) => {
-    const a = base + (i - mid) * 0.45
-    const R = between(r, 70, 90)
+    const ring = twoRings ? i % 2 : 0
+    const slot = twoRings ? Math.floor(i / 2) : i
+    const mid = (perRing - 1) / 2
+    const a = base + (slot - mid) * step + (ring ? step / 2 : 0)
+    const R = inner + ring * 70 + between(r, 0, 20)
     out[id] = { x: parent.x + Math.cos(a) * R, y: parent.y + Math.sin(a) * R }
   })
   return out
+}
+
+/**
+ * 너무 가까운 두 점을 서로 조금씩 밀어낸다(한 번 호출 = 한 걸음).
+ * 고정된 점(fixed)은 움직이지 않는다. 반환값은 각 점이 움직일 양.
+ */
+export function separate(points: { id: string; x: number; y: number; r: number; fixed?: boolean }[], gap = 26, strength = 0.08): Record<string, Vec> {
+  const push: Record<string, Vec> = {}
+  for (const p of points) push[p.id] = { x: 0, y: 0 }
+  for (let i = 0; i < points.length; i++) {
+    for (let j = i + 1; j < points.length; j++) {
+      const a = points[i]
+      const b = points[j]
+      let dx = b.x - a.x
+      let dy = b.y - a.y
+      let d = Math.hypot(dx, dy)
+      const min = a.r + b.r + gap
+      if (d >= min) continue
+      if (d < 0.01) {
+        dx = Math.cos(i + j)
+        dy = Math.sin(i + j)
+        d = 1
+      }
+      const over = (min - d) * strength
+      const ux = dx / d
+      const uy = dy / d
+      const wa = a.fixed ? 0 : b.fixed ? 1 : 0.5
+      const wb = b.fixed ? 0 : a.fixed ? 1 : 0.5
+      push[a.id].x -= ux * over * wa
+      push[a.id].y -= uy * over * wa
+      push[b.id].x += ux * over * wb
+      push[b.id].y += uy * over * wb
+    }
+  }
+  return push
 }
 
 export function springStep(cur: Vec, target: Vec, k: number): Vec {

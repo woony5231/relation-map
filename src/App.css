@@ -393,6 +393,23 @@
   stroke: #ffffff;
   stroke-width: 3;
 }
+.rc-node .burst {
+  /* 펼칠 때 한 번만 부드럽게 퍼지는 고리 */
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: burst 1.1s var(--ease) both;
+  pointer-events: none;
+}
+@keyframes burst {
+  from {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}
 .rc-node .label {
   font-size: 12px;
   fill: #dbe4ff;
@@ -825,4 +842,13 @@
     padding: 6px 14px;
     font-size: 10.5px;
   }
+}
+
+/* 초기화 버튼: 되돌릴 게 없으면 흐리게 */
+.tool:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.tool:disabled:hover {
+  background: rgba(16, 20, 48, 0.7);
 }

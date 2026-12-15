@@ -25,6 +25,7 @@ const props = {
   selectedId: null,
   reducedMotion: false,
   onSelect: () => {},
+  onExpand: () => {},
   resetSignal: 0,
 }
 
@@ -96,5 +97,22 @@ describe('RelationCanvas', () => {
   it('cuts long names under the node', () => {
     const { container } = render(<RelationCanvas {...props} />)
     expect(node(container, 'Q4').querySelector('.label')!.textContent).toBe("Société d'…")
+  })
+
+  it('double click on a node asks to expand it', () => {
+    const onExpand = vi.fn()
+    const { container } = render(<RelationCanvas {...props} onExpand={onExpand} />)
+    fireEvent.click(node(container, 'Q2'))
+    fireEvent.click(node(container, 'Q2'))
+    expect(onExpand).toHaveBeenCalledTimes(1)
+    expect(onExpand).toHaveBeenCalledWith('Q2')
+  })
+
+  it('two clicks on different nodes do not expand', () => {
+    const onExpand = vi.fn()
+    const { container } = render(<RelationCanvas {...props} onExpand={onExpand} />)
+    fireEvent.click(node(container, 'Q2'))
+    fireEvent.click(node(container, 'Q3'))
+    expect(onExpand).not.toHaveBeenCalled()
   })
 })
